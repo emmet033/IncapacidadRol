@@ -1,0 +1,23 @@
+# Configuración de IncapacidadRol
+
+# Duración de la incapacidad en minutos (240 minutos = 4 horas)
+duracion-minutos: 240
+
+# Activar lesiones automáticas por daño grave
+lesion-automatica:
+  activado: true
+  # Daño mínimo recibido en un solo golpe para tener probabilidad de lesión (ej. 10.0 = 5 corazones)
+  dano-minimo: 10.0
+  # Probabilidad (0.0 a 1.0) de sufrir lesión si el golpe supera el daño mínimo (0.25 = 25%)
+  probabilidad: 0.25
+
+# Penalizaciones
+penalizaciones:
+  # Nivel de Lentitud al tener una pierna incapacitada (2 = Lentitud III)
+  nivel-lentitud-pierna: 2
+  # Nivel de Fatiga al picar al tener un brazo incapacitado (2 = Fatiga III)
+  nivel-fatiga-brazo: 2
+  # Bloquear completamente atacar/romper bloques con brazo incapacitado
+  bloquear-ataque-brazo: true
+  # Bloquear correr (sprint) con pierna incapacitada
+  bloquear-correr-pierna: true
