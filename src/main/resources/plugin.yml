@@ -1,0 +1,16 @@
+name: IncapacidadRol
+version: 1.0
+main: com.servidor.incapacidadrol.IncapacidadRol
+api-version: 1.18
+commands:
+  lesion:
+    description: Gestiona lesiones de rol (brazo, pierna, curar, estado).
+    usage: /lesion <aplicar|curar|estado> <jugador> [brazo|pierna]
+  lesionreload:
+    description: Recarga la configuracion de IncapacidadRol.
+    usage: /lesionreload
+    permission: incapacidadrol.admin
+permissions:
+  incapacidadrol.admin:
+    description: Permite aplicar y curar lesiones manualmente.
+    default: op
