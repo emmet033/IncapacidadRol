@@ -23,9 +23,13 @@ import org.bukkit.scheduler.BukkitRunnable;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecutor {
@@ -43,6 +47,8 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
     // Guardan la marca de tiempo (ms) en la que expira la lesión
     private final Map<UUID, Long> brazoIncapacitado = new HashMap<>();
     private final Map<UUID, Long> piernaIncapacitada = new HashMap<>();
+    // Jugadores inmunes por comando
+    private final Set<UUID> jugadoresInmunes = new HashSet<>();
 
     private File archivoDatos;
     private FileConfiguration configDatos;
@@ -65,6 +71,8 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
                 long ahora = System.currentTimeMillis();
 
                 for (Player jugador : Bukkit.getOnlinePlayers()) {
+                    if (esInmune(jugador)) continue;
+
                     UUID uuid = jugador.getUniqueId();
 
                     if (tieneBrazoIncapacitado(uuid, ahora)) {
@@ -102,8 +110,13 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
         this.bloquearCorrer = getConfig().getBoolean("penalizaciones.bloquear-correr-pierna", true);
     }
 
+    public boolean esInmune(Player jugador) {
+        return jugadoresInmunes.contains(jugador.getUniqueId()) || jugador.hasPermission("incapacidadrol.inmune");
+    }
+
     // Gestión de lesiones
     private boolean tieneBrazoIncapacitado(UUID uuid, long ahora) {
+        if (jugadoresInmunes.contains(uuid)) return false;
         if (!brazoIncapacitado.containsKey(uuid)) return false;
         if (ahora >= brazoIncapacitado.get(uuid)) {
             brazoIncapacitado.remove(uuid);
@@ -116,6 +129,7 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
     }
 
     private boolean tienePiernaIncapacitada(UUID uuid, long ahora) {
+        if (jugadoresInmunes.contains(uuid)) return false;
         if (!piernaIncapacitada.containsKey(uuid)) return false;
         if (ahora >= piernaIncapacitada.get(uuid)) {
             piernaIncapacitada.remove(uuid);
@@ -128,6 +142,8 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
     }
 
     public void aplicarLesion(Player jugador, String tipo) {
+        if (esInmune(jugador)) return;
+
         long expira = System.currentTimeMillis() + (duracionMinutos * 60L * 1000L);
         UUID uuid = jugador.getUniqueId();
 
@@ -147,9 +163,11 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
     @EventHandler
     public void alCorrer(PlayerToggleSprintEvent event) {
         if (bloquearCorrer && event.isSprinting()) {
-            if (tienePiernaIncapacitada(event.getPlayer().getUniqueId(), System.currentTimeMillis())) {
+            Player jugador = event.getPlayer();
+            if (esInmune(jugador)) return;
+            if (tienePiernaIncapacitada(jugador.getUniqueId(), System.currentTimeMillis())) {
                 event.setCancelled(true);
-                event.getPlayer().sendMessage(ChatColor.RED + "No puedes correr con la pierna incapacitada.");
+                jugador.sendMessage(ChatColor.RED + "No puedes correr con la pierna incapacitada.");
             }
         }
     }
@@ -158,6 +176,7 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
     public void alAtacar(EntityDamageByEntityEvent event) {
         if (bloquearAtaque && event.getDamager() instanceof Player) {
             Player atacante = (Player) event.getDamager();
+            if (esInmune(atacante)) return;
             if (tieneBrazoIncapacitado(atacante.getUniqueId(), System.currentTimeMillis())) {
                 event.setCancelled(true);
                 atacante.sendMessage(ChatColor.RED + "No puedes atacar con el brazo incapacitado.");
@@ -169,6 +188,7 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
     public void alRomperBloque(BlockBreakEvent event) {
         if (bloquearAtaque) {
             Player jugador = event.getPlayer();
+            if (esInmune(jugador)) return;
             if (tieneBrazoIncapacitado(jugador.getUniqueId(), System.currentTimeMillis())) {
                 event.setCancelled(true);
                 jugador.sendMessage(ChatColor.RED + "No tienes fuerza en el brazo para picar o talar.");
@@ -180,9 +200,10 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
     public void alUsarItem(PlayerInteractEvent event) {
         if (bloquearAtaque) {
             Player jugador = event.getPlayer();
+            if (esInmune(jugador)) return;
             if (tieneBrazoIncapacitado(jugador.getUniqueId(), System.currentTimeMillis())) {
-                if (event.getItem() != null && event.getItem().getType().name().contains("BOW") ||
-                    (event.getItem() != null && event.getItem().getType().name().contains("SHIELD"))) {
+                if (event.getItem() != null && (event.getItem().getType().name().contains("BOW") ||
+                    event.getItem().getType().name().contains("SHIELD"))) {
                     event.setCancelled(true);
                     jugador.sendMessage(ChatColor.RED + "No puedes usar armas o escudos con el brazo incapacitado.");
                 }
@@ -195,9 +216,10 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
     public void alRecibirDano(EntityDamageEvent event) {
         if (!autoActivado || !(event.getEntity() instanceof Player)) return;
 
+        Player jugador = (Player) event.getEntity();
+        if (esInmune(jugador)) return;
+
         if (event.getFinalDamage() >= danoMinimo && random.nextDouble() <= probabilidad) {
-            Player jugador = (Player) event.getEntity();
-            // Si es caída, lastima la pierna; si es otro daño, elige al azar
             if (event.getCause() == EntityDamageEvent.DamageCause.FALL) {
                 if (!tienePiernaIncapacitada(jugador.getUniqueId(), System.currentTimeMillis())) {
                     aplicarLesion(jugador, "pierna");
@@ -238,10 +260,39 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
                 return true;
             }
 
+            if (args.length >= 2 && args[0].equalsIgnoreCase("inmune")) {
+                Player objetivo = Bukkit.getPlayer(args[1]);
+                if (objetivo == null) {
+                    sender.sendMessage(ChatColor.RED + "Jugador no encontrado.");
+                    return true;
+                }
+
+                UUID uuid = objetivo.getUniqueId();
+                if (jugadoresInmunes.contains(uuid)) {
+                    jugadoresInmunes.remove(uuid);
+                    guardarDatos();
+                    sender.sendMessage(ChatColor.YELLOW + "Inmunidad a lesiones DESACTIVADA para " + objetivo.getName() + ".");
+                    objetivo.sendMessage(ChatColor.YELLOW + "Ya no eres inmune a las incapacidades físicas.");
+                } else {
+                    jugadoresInmunes.add(uuid);
+                    // Limpiar cualquier lesión activa que tuviera
+                    brazoIncapacitado.remove(uuid);
+                    piernaIncapacitada.remove(uuid);
+                    guardarDatos();
+                    sender.sendMessage(ChatColor.GREEN + "Inmunidad a lesiones ACTIVADA para " + objetivo.getName() + ".");
+                    objetivo.sendMessage(ChatColor.GREEN + "Ahora eres inmune a las incapacidades físicas.");
+                }
+                return true;
+            }
+
             if (args.length >= 3 && args[0].equalsIgnoreCase("aplicar")) {
                 Player objetivo = Bukkit.getPlayer(args[1]);
                 if (objetivo == null) {
                     sender.sendMessage(ChatColor.RED + "Jugador no encontrado.");
+                    return true;
+                }
+                if (esInmune(objetivo)) {
+                    sender.sendMessage(ChatColor.YELLOW + objetivo.getName() + " es inmune a las lesiones.");
                     return true;
                 }
                 String parte = args[2].toLowerCase();
@@ -268,7 +319,7 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
                 return true;
             }
 
-            sender.sendMessage(ChatColor.YELLOW + "Uso: /lesion <aplicar|curar|estado> <jugador> [brazo|pierna]");
+            sender.sendMessage(ChatColor.YELLOW + "Uso: /lesion <aplicar|curar|estado|inmune> <jugador> [brazo|pierna]");
             return true;
         }
 
@@ -280,6 +331,11 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
         UUID uuid = objetivo.getUniqueId();
 
         sender.sendMessage(ChatColor.GOLD + "=== Estado Médico de " + objetivo.getName() + " ===");
+        if (esInmune(objetivo)) {
+            sender.sendMessage(ChatColor.AQUA + "• Estado: Inmune a incapacidades");
+            return;
+        }
+
         if (tieneBrazoIncapacitado(uuid, ahora)) {
             long min = (brazoIncapacitado.get(uuid) - ahora) / 60000;
             sender.sendMessage(ChatColor.RED + "• Brazo: Incapacitado (" + min + " min restantes)");
@@ -318,12 +374,18 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
                 piernaIncapacitada.put(UUID.fromString(key), configDatos.getLong("piernas." + key));
             }
         }
+        if (configDatos.contains("inmunes")) {
+            for (String uuidStr : configDatos.getStringList("inmunes")) {
+                jugadoresInmunes.add(UUID.fromString(uuidStr));
+            }
+        }
     }
 
     private void guardarDatos() {
         if (configDatos == null) return;
         configDatos.set("brazos", null);
         configDatos.set("piernas", null);
+        configDatos.set("inmunes", null);
 
         for (Map.Entry<UUID, Long> entry : brazoIncapacitado.entrySet()) {
             configDatos.set("brazos." + entry.getKey().toString(), entry.getValue());
@@ -331,6 +393,12 @@ public class IncapacidadRol extends JavaPlugin implements Listener, CommandExecu
         for (Map.Entry<UUID, Long> entry : piernaIncapacitada.entrySet()) {
             configDatos.set("piernas." + entry.getKey().toString(), entry.getValue());
         }
+
+        List<String> listaInmunes = new ArrayList<>();
+        for (UUID uuid : jugadoresInmunes) {
+            listaInmunes.add(uuid.toString());
+        }
+        configDatos.set("inmunes", listaInmunes);
 
         try {
             configDatos.save(archivoDatos);
